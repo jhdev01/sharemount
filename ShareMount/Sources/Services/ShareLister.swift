@@ -17,7 +17,32 @@ enum ShareListError: Error, LocalizedError {
 
 /// Lists the disk shares a server offers by running `smbutil view`.
 /// macOS has no public API for this, and `smbutil` ships with every Mac.
+/// A computer's drives, and whether the given username/password is what
+/// signed in (false = macOS signed in its own way, or as a guest).
+struct ShareListing {
+    let shares: [String]
+    let usedCredentials: Bool
+}
+
 enum ShareLister {
+
+    /// List the drives; if the username/password is rejected, try once more
+    /// with none (an existing Finder connection, Apple ID or guest access).
+    /// Blocks on the network — call off the main thread.
+    static func list(host: String, credentials: Credentials?) throws -> ShareListing {
+        do {
+            let shares = try listShares(host: host, credentials: credentials)
+            NSLog("ShareMount: listed \(shares.count) drives on \(host)")
+            return ShareListing(shares: shares, usedCredentials: credentials != nil)
+        } catch let error as ShareListError {
+            NSLog("ShareMount: listing drives on \(host) failed: \(error)")
+            guard case .authRequired = error, credentials != nil,
+                  let shares = try? listShares(host: host, credentials: nil)
+            else { throw error }
+            NSLog("ShareMount: listed \(shares.count) drives on \(host) with no username/password")
+            return ShareListing(shares: shares, usedCredentials: false)
+        }
+    }
 
     /// Blocks on the network — call off the main thread.
     static func listShares(host: String, credentials: Credentials?) throws -> [String] {

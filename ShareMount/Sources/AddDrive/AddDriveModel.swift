@@ -29,6 +29,9 @@ final class AddDriveModel: ObservableObject {
     /// True when the list shows drives already connected on this Mac (e.g.
     /// via Finder) because the computer refused smbutil's sign-in.
     @Published private(set) var listedFromMounts = false
+    /// True when the typed sign-in was rejected and the list was loaded
+    /// without it, so it may be a limited (guest) list.
+    @Published private(set) var signInRejected = false
 
     private var credentials: Credentials?
     private var generation = 0
@@ -41,6 +44,7 @@ final class AddDriveModel: ObservableObject {
         credentials = nil
         signedInAs = nil
         listedFromMounts = false
+        signInRejected = false
         guard let newTarget else { state = .idle; return }
         guard let host = newTarget.host else { state = .resolving; return }
         list(host: host, credentials: KeychainStore.load(server: host), fromSignIn: false)
@@ -68,14 +72,18 @@ final class AddDriveModel: ObservableObject {
         let current = generation
         state = .loading
         queue.async {
-            let result = Result { try ShareLister.listShares(host: host, credentials: credentials) }
+            let result = Result { try ShareLister.list(host: host, credentials: credentials) }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }   // selection changed
                 switch result {
-                case .success(let shares):
-                    self.credentials = credentials
-                    self.signedInAs = credentials?.username
-                    if fromSignIn, let credentials { KeychainStore.save(credentials, server: host) }
+                case .success(let listing):
+                    let shares = listing.shares
+                    let working = listing.usedCredentials ? credentials : nil
+                    self.credentials = working
+                    self.signedInAs = working?.username
+                    self.signInRejected = credentials != nil && !listing.usedCredentials
+                    self.listedFromMounts = false
+                    if fromSignIn, let working { KeychainStore.save(working, server: host) }
                     // Pre-tick drives that aren't added yet when there's only one.
                     let addable = shares.filter { !self.isAdded($0) }
                     self.selected = addable.count == 1 ? Set(addable) : []

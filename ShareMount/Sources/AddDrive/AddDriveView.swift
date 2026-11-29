@@ -150,7 +150,9 @@ struct AddDriveView: View {
                     .foregroundColor(Color(nsColor: .systemGreen))
                 Text(model.listedFromMounts
                      ? "Showing drives already connected on this Mac"
-                     : model.signedInAs.map { "Signed in as “\($0)”" } ?? "Connected as a guest")
+                     : model.signInRejected
+                     ? "That sign-in was rejected, so this list may be limited"
+                     : model.signedInAs.map { "Signed in as “\($0)”" } ?? "Connected without a password")
                     .foregroundColor(.secondary)
                 Spacer()
                 Button("Use a different account…", action: model.switchAccount)

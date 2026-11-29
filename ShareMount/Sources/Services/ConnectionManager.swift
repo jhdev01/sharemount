@@ -280,15 +280,18 @@ final class ConnectionManager: ObservableObject {
             let credentials = explicit ?? share.host.flatMap { KeychainStore.load(server: $0) }
             var failure: Failure?
             if !MountManager.isMounted(share) {
-                failure = Self.mountByBestRoute(share, credentials: credentials)
-                if failure == nil, let explicit, let host = share.host {
+                var usedSystemSignIn = false
+                failure = Self.mountByBestRoute(share, credentials: credentials,
+                                                usedSystemSignIn: &usedSystemSignIn)
+                // Save a typed password only if it's what actually signed in.
+                if failure == nil, !usedSystemSignIn, let explicit, let host = share.host {
                     KeychainStore.save(explicit, server: host)
                 }
             } else if let explicit, let host = share.host,
                       KeychainStore.load(server: host) == nil {
                 // Already open (e.g. via Finder), so the password can't be checked
                 // now. Save it so later reconnects don't depend on Finder; if it's
-                // wrong, the drive will show "Password was rejected" next time.
+                // wrong, macOS's own sign-in is tried next time (see `attempt`).
                 KeychainStore.save(explicit, server: host)
             }
             DispatchQueue.main.async {
@@ -305,15 +308,16 @@ final class ConnectionManager: ObservableObject {
     /// are always tried, because the quick check can miss (a waking computer,
     /// Local Network permission not granted yet). Returns nil on success.
     /// Runs on the background queue.
-    private static func mountByBestRoute(_ share: Share, credentials: Credentials?) -> Failure? {
+    private static func mountByBestRoute(_ share: Share, credentials: Credentials?,
+                                         usedSystemSignIn: inout Bool) -> Failure? {
         guard let away = share.awayShare, let awayHost = share.activeAwayHost else {
-            return attempt(share, credentials: credentials)          // no away address set
+            return attempt(share, credentials: credentials, usedSystemSignIn: &usedSystemSignIn)          // no away address set
         }
         let homeAnswers = share.host.map { Reachability.canConnect(to: $0) } ?? false
         if homeAnswers {
-            let failure = attempt(share, credentials: credentials)
+            let failure = attempt(share, credentials: credentials, usedSystemSignIn: &usedSystemSignIn)
             guard case .other? = failure else { return failure }    // done, or a password problem
-            return attempt(away, credentials: credentials) == nil ? nil : failure
+            return attempt(away, credentials: credentials, usedSystemSignIn: &usedSystemSignIn) == nil ? nil : failure
         }
 
         // Home didn't answer quickly: probably away. Try the away route first,
@@ -325,23 +329,42 @@ final class ConnectionManager: ObservableObject {
             tailscaleOff = true
         }
         if !tailscaleOff {
-            let awayFailure = attempt(away, credentials: credentials)
+            let awayFailure = attempt(away, credentials: credentials, usedSystemSignIn: &usedSystemSignIn)
             guard case .other? = awayFailure else { return awayFailure }
         }
         // Then home anyway.
-        let homeFailure = attempt(share, credentials: credentials)
+        let homeFailure = attempt(share, credentials: credentials, usedSystemSignIn: &usedSystemSignIn)
         guard case .other(let message)? = homeFailure else { return homeFailure }
         if tailscaleOff { return .awayUnavailable("Away from home, and Tailscale is off") }
         return .other("Couldn’t reach it at home or via \(route). \(message)")
     }
 
-    private static func attempt(_ share: Share, credentials: Credentials?) -> Failure? {
+    /// One mount attempt. If a username/password is rejected, try once more
+    /// with none, which lets macOS sign in its own way (Apple ID between your
+    /// own Macs, Kerberos, or a login Finder saved), as Finder does.
+    /// Every outcome is logged (never the password) for troubleshooting.
+    private static func attempt(_ share: Share, credentials: Credentials?,
+                                usedSystemSignIn: inout Bool) -> Failure? {
+        let target = "\(share.host ?? "?")/\(share.shareName ?? "?")"
+        let how = credentials.map { "as “\($0.username)”" } ?? "with no username/password"
         do {
             try MountManager.mount(share, credentials: credentials)
+            NSLog("ShareMount: mounted \(target) \(how)")
             return nil
         } catch MountError.authRequired {
-            return .auth(credentials == nil ? "Password needed" : "Password was rejected")
+            NSLog("ShareMount: \(target) refused sign-in \(how)")
+            guard credentials != nil else { return .auth("Password needed") }
+            do {
+                try MountManager.mount(share, credentials: nil)
+                NSLog("ShareMount: mounted \(target) with macOS’s own sign-in instead")
+                usedSystemSignIn = true
+                return nil
+            } catch {
+                NSLog("ShareMount: \(target) macOS’s own sign-in also failed: \(error)")
+                return .auth("Sign-in rejected. Check the username and password")
+            }
         } catch {
+            NSLog("ShareMount: \(target) mount failed \(how): \(error)")
             return .other(error.localizedDescription)
         }
     }
