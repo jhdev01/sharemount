@@ -284,6 +284,12 @@ final class ConnectionManager: ObservableObject {
                 if failure == nil, let explicit, let host = share.host {
                     KeychainStore.save(explicit, server: host)
                 }
+            } else if let explicit, let host = share.host,
+                      KeychainStore.load(server: host) == nil {
+                // Already open (e.g. via Finder), so the password can't be checked
+                // now. Save it so later reconnects don't depend on Finder; if it's
+                // wrong, the drive will show "Password was rejected" next time.
+                KeychainStore.save(explicit, server: host)
             }
             DispatchQueue.main.async {
                 self.inFlight.remove(share.id)

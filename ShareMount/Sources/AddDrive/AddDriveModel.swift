@@ -26,6 +26,9 @@ final class AddDriveModel: ObservableObject {
     @Published var selected: Set<String> = []
     /// Who listed the drives (nil = guest).
     @Published private(set) var signedInAs: String?
+    /// True when the list shows drives already connected on this Mac (e.g.
+    /// via Finder) because the computer refused smbutil's sign-in.
+    @Published private(set) var listedFromMounts = false
 
     private var credentials: Credentials?
     private var generation = 0
@@ -37,6 +40,7 @@ final class AddDriveModel: ObservableObject {
         selected = []
         credentials = nil
         signedInAs = nil
+        listedFromMounts = false
         guard let newTarget else { state = .idle; return }
         guard let host = newTarget.host else { state = .resolving; return }
         list(host: host, credentials: KeychainStore.load(server: host), fromSignIn: false)
@@ -77,7 +81,17 @@ final class AddDriveModel: ObservableObject {
                     self.selected = addable.count == 1 ? Set(addable) : []
                     self.state = .loaded(shares)
                 case .failure(let error):
-                    if case ShareListError.authRequired(let detail)? = error as? ShareListError {
+                    let mounted = Self.mountedShareNames(on: host)
+                    if case ShareListError.authRequired? = error as? ShareListError, !mounted.isEmpty {
+                        // smbutil's sign-in was refused, but Finder (or ShareMount)
+                        // already has drives from this computer open: offer those.
+                        self.credentials = credentials
+                        self.signedInAs = credentials?.username
+                        self.listedFromMounts = true
+                        let addable = mounted.filter { !self.isAdded($0) }
+                        self.selected = addable.count == 1 ? Set(addable) : []
+                        self.state = .loaded(mounted)
+                    } else if case ShareListError.authRequired(let detail)? = error as? ShareListError {
                         // Don't claim the password is wrong: smbutil can fail to sign
                         // in where Finder succeeds. Say what happened and offer ways on.
                         // A first visit with no password is normal: just ask. If a
@@ -121,6 +135,18 @@ final class AddDriveModel: ObservableObject {
     }
 
     // MARK: Adding
+
+    /// Names of drives from `host` that are mounted on this Mac right now.
+    static func mountedShareNames(on host: String) -> [String] {
+        let wanted = Share.normalizedHost(host)
+        var names: [String] = []
+        for volume in MountManager.mountedVolumes() {
+            guard let source = MountSource(mntFromName: volume.from), source.host == wanted,
+                  !names.contains(source.shareName) else { continue }
+            names.append(source.shareName)
+        }
+        return names
+    }
 
     func isAdded(_ name: String) -> Bool {
         guard let host = target?.host else { return false }

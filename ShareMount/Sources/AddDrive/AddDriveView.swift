@@ -148,7 +148,9 @@ struct AddDriveView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark")
                     .foregroundColor(Color(nsColor: .systemGreen))
-                Text(model.signedInAs.map { "Signed in as “\($0)”" } ?? "Connected as a guest")
+                Text(model.listedFromMounts
+                     ? "Showing drives already connected on this Mac"
+                     : model.signedInAs.map { "Signed in as “\($0)”" } ?? "Connected as a guest")
                     .foregroundColor(.secondary)
                 Spacer()
                 Button("Use a different account…", action: model.switchAccount)
@@ -207,6 +209,10 @@ struct AddDriveView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("If that computer is a Mac: on it, open System Settings → General → Sharing → File Sharing ⓘ → Options…, and under Windows File Sharing tick this account. Finder can sign in without that; listing drives here can’t.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             TextField("Username", text: $username)
