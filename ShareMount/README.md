@@ -11,6 +11,9 @@ in the Keychain after the first connect, so later mounts are silent.
 - **Drag & drop:** drag a mounted network folder from Finder onto the menu bar
   icon or the Preferences window to add it as a share (the folder must be on a
   mounted SMB share; a subfolder adds the share it lives on).
+- **Network browser:** *Browse Network…* in Preferences finds SMB servers on
+  your network (Bonjour), lists their shares, and adds the ones you pick. You
+  can also type an address for servers that don't advertise themselves.
 
 ## Requirements
 
@@ -47,6 +50,7 @@ In Xcode, select your development team under
 | Unmounting | `NSWorkspace.unmountAndEjectDevice(at:)` |
 | Remembered credentials | Keychain internet-password items, keyed by host (`KeychainStore`) |
 | Drag & drop import | `StatusItemDropView` / SwiftUI `onDrop` → `ShareImporter`; mount point → `smb://host/share` via `getmntinfo` (`MountManager.smbLocation`) |
+| Network browser | `NetServiceBrowser` for `_smb._tcp` (`NetworkDiscovery`); shares listed with `smbutil view` (`ShareLister`) |
 | Add/edit/remove shares | SwiftUI `PreferencesView` in a hosted `NSWindow` |
 | Launch at login | `SMAppService.mainApp.register()` (`LoginItem`) |
 | No Dock icon | `LSUIElement` + `NSApp.setActivationPolicy(.accessory)` |

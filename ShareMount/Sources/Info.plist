@@ -23,6 +23,13 @@
     <!-- Agent app: no Dock icon, menu bar only. -->
     <key>LSUIElement</key>
     <true/>
+    <!-- Network browser: Bonjour discovery of SMB servers (needs Local Network access). -->
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_smb._tcp</string>
+    </array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>ShareMount looks for file servers on your local network so you can add their shares.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHumanReadableCopyright</key>

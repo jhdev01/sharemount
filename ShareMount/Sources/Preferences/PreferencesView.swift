@@ -7,6 +7,7 @@ struct PreferencesView: View {
     @State private var shares: [Share] = ShareStore.shared.shares
     @State private var selection: Share.ID?
     @State private var launchAtLogin: Bool = LoginItem.isEnabled
+    @State private var showBrowser = false
     @State private var isDropTargeted = false
     @State private var dropMessage: String?
 
@@ -21,6 +22,7 @@ struct PreferencesView: View {
         }
         .frame(minWidth: 520, minHeight: 360)
         .overlay(dropHighlight)
+        .sheet(isPresented: $showBrowser) { NetworkBrowserView() }
         .onDrop(of: [.fileURL, .url], isTargeted: $isDropTargeted, perform: handleDrop)
         // Keep the working copy in step with shares added elsewhere
         // (e.g. dropped on the menu bar icon while this window is open).
@@ -86,6 +88,9 @@ struct PreferencesView: View {
                 Button(action: removeSelected) { Image(systemName: "minus") }
                     .disabled(selection == nil)
                 Spacer()
+                Button { showBrowser = true } label: {
+                    Label("Browse Network…", systemImage: "network")
+                }
             }
             .buttonStyle(.borderless)
             .padding(6)
