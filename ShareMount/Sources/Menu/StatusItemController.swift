@@ -15,6 +15,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             button.image = NSImage(systemSymbolName: "externaldrive.connected.to.line.below",
                                    accessibilityDescription: "Network drives")
             button.image?.isTemplate = true
+
+            let dropView = StatusItemDropView(frame: button.bounds)
+            dropView.autoresizingMask = [.width, .height]
+            dropView.onDrop = { [weak self] urls in self?.handleDrop(urls) ?? false }
+            button.addSubview(dropView)
         }
         menu.delegate = self
         statusItem.menu = menu
@@ -59,6 +64,30 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                               keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
+    }
+
+    // MARK: Drag & drop
+
+    /// Folders dropped on the menu bar icon become shares. Success is shown as
+    /// a brief title next to the icon; problems get an alert.
+    private func handleDrop(_ urls: [URL]) -> Bool {
+        let outcomes = ShareImporter.importDropped(urls)
+        let added = outcomes.compactMap { outcome -> Share? in
+            if case .added(let s) = outcome { return s } else { return nil }
+        }
+        if added.count == outcomes.count, let button = statusItem.button {
+            button.title = " Added \(added.count == 1 ? "“\(added[0].displayName)”" : "\(added.count) shares")"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { button.title = "" }
+        } else {
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = "ShareMount"
+                alert.informativeText = ShareImporter.message(for: outcomes)
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
+        return !added.isEmpty || outcomes.contains { if case .duplicate = $0 { return true } else { return false } }
     }
 
     // MARK: Actions

@@ -8,6 +8,9 @@ in the Keychain after the first connect, so later mounts are silent.
 - Menu-bar-only agent — no Dock icon, stays out of the way.
 - Add / edit / remove shares in a simple Preferences window.
 - Optional launch at login.
+- **Drag & drop:** drag a mounted network folder from Finder onto the menu bar
+  icon or the Preferences window to add it as a share (the folder must be on a
+  mounted SMB share; a subfolder adds the share it lives on).
 
 ## Requirements
 
@@ -43,6 +46,7 @@ In Xcode, select your development team under
 | "Is it connected?" | `getmntinfo` — matches mounted devices by host + share name |
 | Unmounting | `NSWorkspace.unmountAndEjectDevice(at:)` |
 | Remembered credentials | Keychain internet-password items, keyed by host (`KeychainStore`) |
+| Drag & drop import | `StatusItemDropView` / SwiftUI `onDrop` → `ShareImporter`; mount point → `smb://host/share` via `getmntinfo` (`MountManager.smbLocation`) |
 | Add/edit/remove shares | SwiftUI `PreferencesView` in a hosted `NSWindow` |
 | Launch at login | `SMAppService.mainApp.register()` (`LoginItem`) |
 | No Dock icon | `LSUIElement` + `NSApp.setActivationPolicy(.accessory)` |

@@ -24,6 +24,17 @@ final class ShareStore: ObservableObject {
         shares = decoded
     }
 
+    /// Append a share unless the same host + share name is already configured.
+    /// Returns the existing share when it's a duplicate, nil when added.
+    @discardableResult
+    func add(_ share: Share) -> Share? {
+        if let existing = shares.first(where: { $0.isSameShare(as: share) }) {
+            return existing
+        }
+        replaceAll(shares + [share])
+        return nil
+    }
+
     /// Replace the whole list (Preferences edits a working copy and commits it).
     func replaceAll(_ newShares: [Share]) {
         shares = newShares

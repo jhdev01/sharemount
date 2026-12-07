@@ -25,4 +25,10 @@ struct Share: Codable, Identifiable, Equatable {
         guard let path = url?.path else { return nil }
         return path.split(separator: "/").first.map(String.init)
     }
+
+    /// True when both point at the same host and share name (case-insensitive).
+    func isSameShare(as other: Share) -> Bool {
+        guard let h = host?.lowercased(), let n = shareName?.lowercased() else { return false }
+        return h == other.host?.lowercased() && n == other.shareName?.lowercased()
+    }
 }

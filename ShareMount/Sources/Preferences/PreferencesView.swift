@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PreferencesView: View {
 
@@ -6,6 +7,8 @@ struct PreferencesView: View {
     @State private var shares: [Share] = ShareStore.shared.shares
     @State private var selection: Share.ID?
     @State private var launchAtLogin: Bool = LoginItem.isEnabled
+    @State private var isDropTargeted = false
+    @State private var dropMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,6 +20,55 @@ struct PreferencesView: View {
             footer
         }
         .frame(minWidth: 520, minHeight: 360)
+        .overlay(dropHighlight)
+        .onDrop(of: [.fileURL, .url], isTargeted: $isDropTargeted, perform: handleDrop)
+        // Keep the working copy in step with shares added elsewhere
+        // (e.g. dropped on the menu bar icon while this window is open).
+        .onReceive(ShareStore.shared.$shares) { latest in
+            if latest != shares { shares = latest }
+        }
+    }
+
+    // MARK: Drag & drop
+
+    @ViewBuilder
+    private var dropHighlight: some View {
+        if isDropTargeted {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.accentColor, lineWidth: 3)
+                .background(Color.accentColor.opacity(0.08))
+                .overlay(Text("Drop a network folder to add it").font(.headline))
+                .padding(4)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        let wanted = providers.filter { $0.canLoadObject(ofClass: URL.self) }
+        guard !wanted.isEmpty else { return false }
+
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+        for provider in wanted {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { lock.lock(); urls.append(url); lock.unlock() }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            let outcomes = ShareImporter.importDropped(urls)
+            for outcome in outcomes {
+                switch outcome {
+                case .added(let s), .duplicate(let s): selection = s.id
+                case .unsupported: break
+                }
+            }
+            let problems = outcomes.filter { if case .unsupported = $0 { return true } else { return false } }
+            dropMessage = problems.isEmpty ? nil : ShareImporter.message(for: problems)
+        }
+        return true
     }
 
     // MARK: List
@@ -54,13 +106,13 @@ struct PreferencesView: View {
                     get: { shares[index].location },
                     set: { shares[index].location = $0; persist() }))
 
-                Text("Example: smb://192.168.1.10/Media")
+                Text("Example: smb://192.168.1.10/Media — or drag a mounted network folder onto this window.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
             .padding()
         } else {
-            Text("Select a share, or click + to add one.")
+            Text("Select a share, click + to add one, or drag a mounted network folder here.")
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -70,6 +122,9 @@ struct PreferencesView: View {
 
     private var footer: some View {
         HStack {
+            if let dropMessage {
+                Text(dropMessage).font(.caption).foregroundColor(.red)
+            }
             Toggle("Launch at login", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { newValue in
                     LoginItem.setEnabled(newValue)

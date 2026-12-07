@@ -5,6 +5,7 @@ import AppKit
 struct MountedVolume {
     let from: String   // device, e.g. "//user@host/Share"
     let path: String   // mountpoint, e.g. "/Volumes/Share"
+    let fsType: String // e.g. "smbfs"
 }
 
 enum MountError: Error {
@@ -28,7 +29,8 @@ enum MountManager {
             var entry = buffer[i]
             result.append(
                 MountedVolume(from: cString(&entry.f_mntfromname),
-                              path: cString(&entry.f_mntonname))
+                              path: cString(&entry.f_mntonname),
+                              fsType: cString(&entry.f_fstypename))
             )
         }
         return result
@@ -54,6 +56,28 @@ enum MountManager {
 
     static func isMounted(_ share: Share) -> Bool {
         mountPoint(for: share) != nil
+    }
+
+    /// For a folder on a mounted SMB share (e.g. one dragged out of Finder),
+    /// return the share's `smb://host/share` location, else nil. A subfolder
+    /// resolves to the share it lives on. Any username in the mount's device
+    /// name is dropped — credentials belong in the Keychain, not in `location`.
+    static func smbLocation(forFolder folder: URL) -> String? {
+        let target = folder.resolvingSymlinksInPath().standardizedFileURL.path
+        let owner = mountedVolumes()
+            .filter { $0.fsType == "smbfs" && (target == $0.path || target.hasPrefix($0.path + "/")) }
+            .max { $0.path.count < $1.path.count }   // innermost mount wins
+        guard let owner else { return nil }
+
+        // Device looks like `//[user[:pw]@]host/share`.
+        let device = owner.from.dropFirst(2)
+        guard owner.from.hasPrefix("//"),
+              let slash = device.firstIndex(of: "/") else { return nil }
+        let authority = device[..<slash]
+        let share = device[device.index(after: slash)...]
+        let host = authority.split(separator: "@", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        guard !host.isEmpty, !share.isEmpty else { return nil }
+        return "smb://\(host)/\(share)"
     }
 
     // MARK: Mount / unmount
