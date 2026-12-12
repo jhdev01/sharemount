@@ -35,6 +35,12 @@ command -v xcodebuild >/dev/null || { echo "Xcode is missing. Install it from th
 # --- Find the Developer ID certificate and Team ID ------------------------------
 CERT_LINE=$(security find-identity -v -p codesigning | grep "\"${SIGN_IDENTITY}" | head -n1 || true)
 if [ -z "${CERT_LINE}" ]; then
+    if security find-certificate -c "${SIGN_IDENTITY}" >/dev/null 2>&1; then
+        echo "Your \"${SIGN_IDENTITY}\" certificate is in the keychain but macOS doesn't trust it."
+        echo "Usually Apple's intermediate certificate is missing. Download and double-click:"
+        echo "  https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer"
+        exit 1
+    fi
     echo "No \"${SIGN_IDENTITY}\" certificate in your keychain."
     echo "Create one in Xcode: Settings → Accounts → your team → Manage Certificates"
     echo "→ + → Developer ID Application. Then run this again."
@@ -79,7 +85,7 @@ ZIP="${OUT}/${APP_NAME}-${VERSION}.zip"
 
 echo "Checking the signature..."
 codesign --verify --deep --strict --verbose=2 "${APP}"
-codesign -dvv "${APP}" 2>&1 | grep -E "^(Authority|TeamIdentifier|Timestamp|Runtime Version|flags)=" || true
+codesign -dvv "${APP}" 2>&1 | grep -E "^(Authority|TeamIdentifier|Timestamp|Runtime Version)=|flags=" || true
 
 # --- Notarize --------------------------------------------------------------------------
 if [ "${NOTARIZE}" = 1 ]; then
