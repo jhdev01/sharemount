@@ -14,8 +14,13 @@ final class SettingsWindowController {
 
     /// Show Settings, optionally jumping to one drive.
     func show(selecting id: Share.ID? = nil) {
-        if let id {
-            router.page = .drive(id)
+        show(page: id.map { .drive($0) })
+    }
+
+    /// Show Settings on one page (nil = where it was, else the first drive).
+    func show(page: SettingsPage?) {
+        if let page {
+            router.page = page
         } else if router.page == nil {
             router.page = ShareStore.shared.shares.first.map { .drive($0.id) } ?? .general
         }

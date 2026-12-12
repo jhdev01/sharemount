@@ -16,9 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LoginItem.syncAtLaunch()
         Notifier.shared.start()
         ConnectionManager.shared.start()
+        FolderManager.shared.start()
         statusController = StatusItemController(
             addDrive: { [weak self] in self?.showAddDrive() },
-            openSettings: { [weak self] id in self?.openSettings(selecting: id) })
+            openSettings: { [weak self] id in self?.openSettings(selecting: id) },
+            openFolderSettings: { [weak self] id in self?.settingsWindow.show(page: .folder(id)) })
 
         // First run: nothing configured yet, so go straight to adding a drive.
         if ShareStore.shared.shares.isEmpty {

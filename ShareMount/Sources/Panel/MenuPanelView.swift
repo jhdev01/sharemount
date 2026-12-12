@@ -5,6 +5,7 @@ import SwiftUI
 struct PanelActions {
     var addDrive: () -> Void
     var openSettings: (Share.ID?) -> Void
+    var openFolderSettings: (LinkedFolder.ID) -> Void
     var quit: () -> Void
 }
 
@@ -14,11 +15,17 @@ struct MenuPanelView: View {
     @ObservedObject var manager: ConnectionManager
     @ObservedObject var store: ShareStore
     let actions: PanelActions
+    @ObservedObject var folders: FolderStore = .shared
+    @ObservedObject var folderManager: FolderManager = .shared
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider().padding(.horizontal, 14)
+            if !folders.folders.isEmpty {
+                folderList
+                Divider().padding(.horizontal, 14)
+            }
             if store.shares.isEmpty {
                 emptyState
             } else if store.shares.count > 6 {
@@ -57,7 +64,10 @@ struct MenuPanelView: View {
             }
             Spacer()
             if !store.shares.isEmpty {
-                Button { manager.checkNow() } label: {
+                Button {
+                    manager.checkNow()
+                    folderManager.checkNow()
+                } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.borderless)
@@ -109,6 +119,22 @@ struct MenuPanelView: View {
                     DriveRow(share: share, state: manager.state(of: share),
                              manager: manager, actions: actions)
                 }
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private var folderList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("FOLDERS")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+            ForEach(folders.folders) { folder in
+                FolderRow(folder: folder, state: folderManager.state(of: folder),
+                          manager: folderManager, actions: actions)
             }
         }
         .padding(.bottom, 8)
@@ -242,6 +268,60 @@ private struct DriveRow: View {
             Button("Open Tailscale") { TailscaleService.open() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+        }
+    }
+}
+
+// MARK: - One linked folder
+
+private struct FolderRow: View {
+    let folder: LinkedFolder
+    let state: FolderState
+    let manager: FolderManager
+    let actions: PanelActions
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(nsColor: state.tint).opacity(0.15))
+                .frame(width: 32, height: 32)
+                .overlay(Image(systemName: "folder")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(Color(nsColor: state.tint)))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(folder.name.isEmpty ? "Untitled" : folder.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text(state.summary)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Color(nsColor: state.tint))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            switch state {
+            case .using:
+                IconButton(systemImage: "folder", label: "Open \(folder.name) in Finder") {
+                    manager.open(folder)
+                }
+            case .needsPassword:
+                Button("Sign In…") { manager.signIn(folder) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            case .checking:
+                ProgressView().controlSize(.small).padding(.trailing, 8)
+            case .unavailable, .empty:
+                Button("Settings…") { actions.openFolderSettings(folder.id) }
+                    .controlSize(.small)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Settings for “\(folder.name)”…") { actions.openFolderSettings(folder.id) }
         }
     }
 }

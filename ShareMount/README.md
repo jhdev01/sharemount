@@ -190,6 +190,25 @@ Speed away from home is limited by your home internet's upload speed. Never
 expose file sharing to the internet with router port forwarding; Tailscale is
 the safe way to do this.
 
+## Folders that follow you (home, work, away)
+
+A **folder** is one name, like "Clients", that can come from several places.
+In Settings → Folders → Add a Folder, list its places best first, for example:
+
+1. Home: `smb://halderman-imac.local/5TB/…/Clients` (a Syncthing copy)
+2. Work: `smb://tower.local/Theory Printing and Graphics/Clients`
+3. Tailscale: `smb://tower.tail1234.ts.net/Theory Printing and Graphics/Clients`
+
+Use **Add a Place from Finder…** to pick the folder on a drive that's already
+connected, or type the address. ShareMount uses the first place whose computer
+answers, connects its share if needed, and points
+`~/ShareMount Folders/Clients` at it. It checks again when the network
+changes, after wake, and every minute, so the link switches by itself as you
+move around. Drag **ShareMount Folders** to the Finder sidebar once.
+
+Places that are copies (e.g. kept in step by Syncthing) can briefly differ:
+a file saved in one place shows up in the others once it has synced.
+
 ## Notifications and refreshing
 
 ShareMount posts a notification when a drive connects, or drops without you
