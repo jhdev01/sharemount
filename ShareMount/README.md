@@ -12,6 +12,8 @@ shares — other Macs, NAS boxes, Windows PCs) connected.
   password saved in your Keychain. Never pops up prompts on its own.
 - **Add a Drive** — finds computers on your network, lists what each shares,
   and adds the ones you tick.
+- **Drag & drop** — drag a folder from a mounted network drive in Finder onto
+  the menu bar icon to add that drive (a subfolder adds the share it lives on).
 - **Settings** — per-drive page (name, location, Keep connected, password) and
   General (open at login).
 - Opens at login by default. No Dock icon.

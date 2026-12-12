@@ -26,6 +26,12 @@ final class StatusItemController: NSObject {
         if let button = statusItem.button {
             button.action = #selector(togglePanel(_:))
             button.target = self
+
+            // Folders dragged from Finder onto the icon become drives.
+            let dropView = StatusItemDropView(frame: button.bounds)
+            dropView.autoresizingMask = [.width, .height]
+            dropView.onDrop = { [weak self] urls in self?.handleDrop(urls) ?? false }
+            button.addSubview(dropView)
         }
         updateIcon()
         stateObserver = ConnectionManager.shared.$states
@@ -63,5 +69,30 @@ final class StatusItemController: NSObject {
             ? "ShareMount, a drive needs attention" : "ShareMount"
         button.image = image
         button.toolTip = needsAttention ? "ShareMount — a drive needs attention" : "ShareMount"
+    }
+
+    // MARK: Drag & drop
+
+    /// Folders dropped on the menu bar icon become shares. Success is shown as
+    /// a brief title next to the icon; problems get an alert.
+    private func handleDrop(_ urls: [URL]) -> Bool {
+        let outcomes = ShareImporter.importDropped(urls)
+        let added = outcomes.compactMap { outcome -> Share? in
+            if case .added(let s) = outcome { return s } else { return nil }
+        }
+        if added.count == outcomes.count, let button = statusItem.button {
+            button.title = " Added \(added.count == 1 ? "“\(added[0].displayName)”" : "\(added.count) shares")"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { button.title = "" }
+            ConnectionManager.shared.refresh()
+        } else {
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = "ShareMount"
+                alert.informativeText = ShareImporter.message(for: outcomes)
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
+        return !added.isEmpty || outcomes.contains { if case .duplicate = $0 { return true } else { return false } }
     }
 }
