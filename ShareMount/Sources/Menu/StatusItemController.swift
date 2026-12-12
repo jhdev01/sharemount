@@ -9,12 +9,14 @@ final class StatusItemController: NSObject {
     private let popover = NSPopover()
     private var stateObserver: AnyCancellable?
 
-    init(addDrive: @escaping () -> Void, openSettings: @escaping (Share.ID?) -> Void) {
+    init(addDrive: @escaping () -> Void, openSettings: @escaping (Share.ID?) -> Void,
+         openFolderSettings: @escaping (LinkedFolder.ID) -> Void) {
         super.init()
 
         let actions = PanelActions(
             addDrive: { [weak self] in self?.closePanel(); addDrive() },
             openSettings: { [weak self] id in self?.closePanel(); openSettings(id) },
+            openFolderSettings: { [weak self] id in self?.closePanel(); openFolderSettings(id) },
             quit: { NSApp.terminate(nil) }
         )
         let hosting = NSHostingController(rootView: MenuPanelView(

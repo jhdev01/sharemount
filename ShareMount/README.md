@@ -41,6 +41,38 @@ and the Keychain doesn't keep asking for permission after updates.
 On first launch, **Add a Drive** opens: pick the computer, sign in, tick the
 drives. They stay connected from then on, including after restarts.
 
+## Signing for distribution (other Macs)
+
+`./install.sh` is for your own Mac. To give ShareMount to someone else, make a
+copy signed with your **Developer ID** and checked by Apple (notarized), so it
+opens without "unidentified developer" warnings:
+
+```sh
+cd ShareMount
+./release.sh        # → build/release/ShareMount-<version>.zip
+```
+
+The script builds Release, signs it with your Developer ID certificate
+(hardened runtime, secure timestamp), sends it to Apple for notarization,
+staples the ticket, and checks it with `codesign` and `spctl`.
+`./release.sh --no-notarize` skips the Apple step for a quick signing check.
+
+One-time setup on your Mac (nothing secret is stored in the repo):
+
+1. **Developer ID certificate.** Xcode → Settings → Accounts → your team →
+   Manage Certificates → **+** → *Developer ID Application*.
+2. **Notarization password.** Make an app-specific password at
+   [account.apple.com](https://account.apple.com) → Sign-In and Security →
+   App-Specific Passwords, then save it in your Keychain:
+
+   ```sh
+   xcrun notarytool store-credentials ShareMount \
+     --apple-id you@example.com --team-id ABCDE12345
+   ```
+
+   It asks for the password and stores it in your Keychain under the name
+   `ShareMount`. Use a different name with `NOTARY_PROFILE=... ./release.sh`.
+
 ## Build & run (for development)
 
 ```sh
@@ -157,6 +189,25 @@ the drive shows **Open Tailscale**.
 Speed away from home is limited by your home internet's upload speed. Never
 expose file sharing to the internet with router port forwarding; Tailscale is
 the safe way to do this.
+
+## Folders that follow you (home, work, away)
+
+A **folder** is one name, like "Clients", that can come from several places.
+In Settings → Folders → Add a Folder, list its places best first, for example:
+
+1. Home: `smb://halderman-imac.local/5TB/…/Clients` (a Syncthing copy)
+2. Work: `smb://tower.local/Theory Printing and Graphics/Clients`
+3. Tailscale: `smb://tower.tail1234.ts.net/Theory Printing and Graphics/Clients`
+
+Use **Add a Place from Finder…** to pick the folder on a drive that's already
+connected, or type the address. ShareMount uses the first place whose computer
+answers, connects its share if needed, and points
+`~/ShareMount Folders/Clients` at it. It checks again when the network
+changes, after wake, and every minute, so the link switches by itself as you
+move around. Drag **ShareMount Folders** to the Finder sidebar once.
+
+Places that are copies (e.g. kept in step by Syncthing) can briefly differ:
+a file saved in one place shows up in the others once it has synced.
 
 ## Notifications and refreshing
 
