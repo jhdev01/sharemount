@@ -41,6 +41,38 @@ and the Keychain doesn't keep asking for permission after updates.
 On first launch, **Add a Drive** opens: pick the computer, sign in, tick the
 drives. They stay connected from then on, including after restarts.
 
+## Signing for distribution (other Macs)
+
+`./install.sh` is for your own Mac. To give ShareMount to someone else, make a
+copy signed with your **Developer ID** and checked by Apple (notarized), so it
+opens without "unidentified developer" warnings:
+
+```sh
+cd ShareMount
+./release.sh        # → build/release/ShareMount-<version>.zip
+```
+
+The script builds Release, signs it with your Developer ID certificate
+(hardened runtime, secure timestamp), sends it to Apple for notarization,
+staples the ticket, and checks it with `codesign` and `spctl`.
+`./release.sh --no-notarize` skips the Apple step for a quick signing check.
+
+One-time setup on your Mac (nothing secret is stored in the repo):
+
+1. **Developer ID certificate.** Xcode → Settings → Accounts → your team →
+   Manage Certificates → **+** → *Developer ID Application*.
+2. **Notarization password.** Make an app-specific password at
+   [account.apple.com](https://account.apple.com) → Sign-In and Security →
+   App-Specific Passwords, then save it in your Keychain:
+
+   ```sh
+   xcrun notarytool store-credentials ShareMount \
+     --apple-id you@example.com --team-id ABCDE12345
+   ```
+
+   It asks for the password and stores it in your Keychain under the name
+   `ShareMount`. Use a different name with `NOTARY_PROFILE=... ./release.sh`.
+
 ## Build & run (for development)
 
 ```sh
