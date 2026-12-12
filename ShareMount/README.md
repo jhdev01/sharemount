@@ -58,6 +58,21 @@ The bundle identifier is `io.github.jhdev01.ShareMount` (set in `project.yml`).
 Change it there if you sign with a different identity — launch-at-login is
 tied to it, so pick one and keep it.
 
+## Releases (signed & notarized)
+
+Pushing a tag such as `v1.3` runs `.github/workflows/release.yml`, which signs
+the app with a Developer ID certificate, notarizes it with Apple, staples the
+ticket and attaches `ShareMount.zip` to a GitHub release. It opens with no
+Gatekeeper warning. Repository secrets it needs:
+
+| Secret | What it is |
+| --- | --- |
+| `CSC_LINK` | Developer ID Application certificate exported as `.p12`, base64-encoded (`base64 -i cert.p12 \| pbcopy`) |
+| `CSC_KEY_PASSWORD` | Password you set when exporting the `.p12` |
+| `APPLE_ID` | Apple ID email of the developer account |
+| `APPLE_APP_SPECIFIC_PASSWORD` | From appleid.apple.com → Sign-In and Security → App-Specific Passwords |
+| `APPLE_TEAM_ID` | 10-character Team ID (developer.apple.com → Membership details) |
+
 ## Tests
 
 The share-location parsing and mount-matching logic is covered by unit tests
