@@ -65,6 +65,18 @@ struct FolderSource: Codable, Identifiable, Equatable {
 
     var host: String? { share?.host }
 
+    /// The share, plus the away address (e.g. Tailscale) of a drive set up
+    /// for the same share on the same computer, so a Home place on the iMac
+    /// is also reachable over Tailscale and matches the drive's mount.
+    func share(using drives: [Share]) -> Share? {
+        guard var share, let host = share.host, let name = share.shareName else { return nil }
+        if let drive = drives.first(where: { $0.refersTo(host: host, shareName: name) && $0.activeAwayHost != nil }) {
+            share.awayHost = drive.activeAwayHost
+            if share.serverName == nil { share.serverName = drive.serverName }
+        }
+        return share
+    }
+
     /// Folders below the share, decoded, e.g. ["Clients"]. Empty = the whole share.
     var subpath: [String] {
         let full = Share(displayName: label, location: location, awayHost: "")
@@ -74,13 +86,14 @@ struct FolderSource: Codable, Identifiable, Equatable {
 
     /// The folder's path on this Mac, given the mounted volumes as
     /// (device, mountpoint) pairs, or nil if its share isn't mounted.
-    func localPath(in mounts: [(from: String, path: String)]) -> String? {
-        mountPoint(in: mounts).map { ([$0] + subpath).joined(separator: "/") }
+    func localPath(in mounts: [(from: String, path: String)], share: Share? = nil) -> String? {
+        mountPoint(in: mounts, share: share).map { ([$0] + subpath).joined(separator: "/") }
     }
 
-    /// Where this place's share is mounted, or nil.
-    func mountPoint(in mounts: [(from: String, path: String)]) -> String? {
-        guard let share else { return nil }
+    /// Where this place's share is mounted (through any of `share`'s
+    /// addresses, default: this place's own), or nil.
+    func mountPoint(in mounts: [(from: String, path: String)], share: Share? = nil) -> String? {
+        guard let share = share ?? self.share else { return nil }
         return mounts.first { mount in
             MountSource(mntFromName: mount.from).map { $0.matches(share) } ?? false
         }?.path
