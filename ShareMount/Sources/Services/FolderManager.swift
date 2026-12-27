@@ -109,11 +109,12 @@ final class FolderManager: ObservableObject {
         let failed = authFailed
         let typed = typedCredentials
         typedCredentials = [:]
+        let drives = ShareStore.shared.shares
 
         queue.async {
             var results: [LinkedFolder.ID: Pick] = [:]
             for folder in folders {
-                results[folder.id] = Self.pick(for: folder, authFailed: failed, typed: typed)
+                results[folder.id] = Self.pick(for: folder, drives: drives, authFailed: failed, typed: typed)
             }
             DispatchQueue.main.async {
                 self.apply(results, folders: folders)
@@ -132,67 +133,108 @@ final class FolderManager: ObservableObject {
         var newMount: String?
         var newAuthFailures: [FolderSource.ID: String] = [:]
         /// Credentials that worked and should be saved, by host.
-        var workedCredentials: (Credentials, String)?
+        var workedCredentials: (Credentials, [String])?
     }
 
     /// Choose the place for one folder. Runs on the background queue.
+    /// `drives` lends each place the away address (Tailscale) of a drive on
+    /// the same share, so e.g. Home on the iMac also works over Tailscale.
     private static func pick(for folder: LinkedFolder,
+                             drives: [Share],
                              authFailed: [FolderSource.ID: String],
                              typed: [FolderSource.ID: Credentials]) -> Pick {
         guard !folder.sources.isEmpty else { return Pick(state: .empty) }
         var passwordProblem: (FolderSource.ID, String)?
         var lastProblem: String?
         var newAuthFailures: [FolderSource.ID: String] = [:]
+        var workedCredentials: (Credentials, [String])?
 
         for source in folder.sources {
-            guard let share = source.share, let host = share.host else { continue }
+            guard let share = source.share(using: drives), share.host != nil else { continue }
+
+            // Only places that answer count, so a password problem from a
+            // place you're away from (e.g. Home) is never shown instead of
+            // the place you could use.
+            let reachable = share.allHosts.filter { Reachability.canConnect(to: $0) }
+            guard !reachable.isEmpty else { continue }
+
+            // Already connected (by ShareMount, a drive, or Finder)?
+            if let path = source.localPath(in: currentMounts(), share: share) {
+                if folderExists(path) {
+                    var pick = Pick(state: .using(label: source.displayLabel, path: path),
+                                    newAuthFailures: newAuthFailures)
+                    pick.workedCredentials = workedCredentials
+                    return pick
+                }
+                lastProblem = "“\(source.subpath.joined(separator: "/"))” isn’t on \(source.displayLabel)"
+                continue
+            }
+
             if let message = authFailed[source.id], typed[source.id] == nil {
                 if passwordProblem == nil { passwordProblem = (source.id, message) }
                 continue
             }
-            guard Reachability.canConnect(to: host) else { continue }
-
-            // Already connected (by ShareMount, a drive, or Finder)?
-            if let path = source.localPath(in: currentMounts()) {
-                if folderExists(path) { return Pick(state: .using(label: source.displayLabel, path: path)) }
-                lastProblem = "“\(source.subpath.joined(separator: "/"))” isn’t on \(source.displayLabel)"
-                continue
-            }
 
             let explicit = typed[source.id]
-            let credentials = explicit ?? KeychainStore.load(server: host) ?? savedCredentials(for: folder)
-            var usedSystemSignIn = false
-            do {
-                try mount(share, credentials: credentials, usedSystemSignIn: &usedSystemSignIn)
-            } catch MountError.authRequired {
+            let credentials = explicit
+                ?? share.allHosts.lazy.compactMap { KeychainStore.load(server: $0) }.first
+                ?? savedCredentials(for: folder, drives: drives)
+            var mounted = false
+            var refused = false
+            for host in reachable {
+                let target = host == share.host ? share : (share.awayShare ?? share)
+                var usedSystemSignIn = false
+                do {
+                    try mount(target, credentials: credentials, usedSystemSignIn: &usedSystemSignIn)
+                } catch MountError.authRequired {
+                    NSLog("ShareMount: folder \(folder.name): \(host) turned down the sign-in")
+                    refused = true
+                    break
+                } catch {
+                    NSLog("ShareMount: folder \(folder.name): \(host) failed: \(error)")
+                    lastProblem = error.localizedDescription
+                    continue
+                }
+                NSLog("ShareMount: folder \(folder.name) connected \(host)/\(share.shareName ?? "?")")
+                if let explicit, !usedSystemSignIn {
+                    // Save under every address of this place, so it's found
+                    // whichever way it's reached next time.
+                    workedCredentials = (explicit, Array(Set(share.allHosts + [host])))
+                }
+                mounted = true
+                break
+            }
+            if refused {
                 let message = "Password needed for \(source.displayLabel)"
                 newAuthFailures[source.id] = message
                 if passwordProblem == nil { passwordProblem = (source.id, message) }
                 continue
-            } catch {
-                lastProblem = error.localizedDescription
-                continue
             }
-            NSLog("ShareMount: folder \(folder.name) connected \(host)/\(share.shareName ?? "?")")
+            guard mounted else { continue }
+
             let mounts = currentMounts()
-            guard let mountPoint = source.mountPoint(in: mounts),
-                  let path = source.localPath(in: mounts) else { continue }
-            var pick = Pick(state: .using(label: source.displayLabel, path: path),
-                            newMount: mountPoint, newAuthFailures: newAuthFailures)
-            if let explicit, !usedSystemSignIn { pick.workedCredentials = (explicit, host) }
+            guard let mountPoint = source.mountPoint(in: mounts, share: share),
+                  let path = source.localPath(in: mounts, share: share) else { continue }
             guard folderExists(path) else {
                 lastProblem = "“\(source.subpath.joined(separator: "/"))” isn’t on \(source.displayLabel)"
                 continue
             }
+            var pick = Pick(state: .using(label: source.displayLabel, path: path),
+                            newMount: mountPoint, newAuthFailures: newAuthFailures)
+            pick.workedCredentials = workedCredentials
             return pick
         }
 
+        var pick: Pick
         if let problem = passwordProblem {
-            return Pick(state: .needsPassword(sourceID: problem.0, message: problem.1),
+            pick = Pick(state: .needsPassword(sourceID: problem.0, message: problem.1),
+                        newAuthFailures: newAuthFailures)
+        } else {
+            pick = Pick(state: .unavailable(lastProblem ?? "None of its places can be reached right now"),
                         newAuthFailures: newAuthFailures)
         }
-        return Pick(state: .unavailable(lastProblem ?? "None of its places can be reached right now"),
-                    newAuthFailures: newAuthFailures)
+        pick.workedCredentials = workedCredentials
+        return pick
     }
 
     /// Mount, and if a saved password is turned down, let macOS sign in its
@@ -209,9 +251,11 @@ final class FolderManager: ObservableObject {
 
     /// Else a password saved for another of the folder's places: often the
     /// same server under another address (work vs. Tailscale).
-    private static func savedCredentials(for folder: LinkedFolder) -> Credentials? {
+    private static func savedCredentials(for folder: LinkedFolder, drives: [Share]) -> Credentials? {
         for source in folder.sources {
-            if let host = source.host, let saved = KeychainStore.load(server: host) { return saved }
+            for host in source.share(using: drives)?.allHosts ?? [] {
+                if let saved = KeychainStore.load(server: host) { return saved }
+            }
         }
         return nil
     }
@@ -233,7 +277,7 @@ final class FolderManager: ObservableObject {
             for (id, message) in pick.newAuthFailures { authFailed[id] = message }
             if let mount = pick.newMount { mountedHere.insert(mount) }
             if let worked = pick.workedCredentials {
-                KeychainStore.save(worked.0, server: worked.1)
+                for host in worked.1 { KeychainStore.save(worked.0, server: host) }
             }
             if case .using(_, let path) = pick.state {
                 updateLink(named: folder.linkName, to: path)
@@ -315,7 +359,8 @@ final class FolderManager: ObservableObject {
         guard case .needsPassword(let id, _) = state(of: folder),
               let source = folder.sources.first(where: { $0.id == id }),
               let share = source.share else { return }
-        let saved = source.host.flatMap { KeychainStore.load(server: $0) }
+        let hosts = source.share(using: ShareStore.shared.shares)?.allHosts ?? []
+        let saved = hosts.lazy.compactMap { KeychainStore.load(server: $0) }.first
         guard let credentials = CredentialPrompt.ask(for: share, prefillUser: saved?.username ?? "")
         else { return }
         authFailed[id] = nil

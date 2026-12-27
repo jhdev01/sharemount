@@ -57,6 +57,26 @@ final class LinkedFolderTests: XCTestCase {
         XCTAssertEqual(unraid.displayLabel, "Work")
     }
 
+    func testHomePlaceBorrowsDriveTailscaleAddress() {
+        let home = FolderSource(label: "Home",
+            location: "smb://halderman-imac.local/5%20TB/Theory%20Print/Theory%20Printing%20&%20Graphics/Clients")
+        let drive = Share(displayName: "5 TB", location: "smb://halderman-imac.local/5 TB",
+                          awayHost: "halderman-imac.tailc4d436.ts.net")
+        let share = home.share(using: [drive])
+        XCTAssertEqual(share?.allHosts, ["halderman-imac.local", "halderman-imac.tailc4d436.ts.net"])
+        XCTAssertEqual(share?.shareName, "5 TB")
+
+        // The drive mounted over Tailscale counts as Home's share being open.
+        let mounts = [(from: "//joey@halderman-imac.tailc4d436.ts.net/5%20TB", path: "/Volumes/5 TB")]
+        XCTAssertNil(home.localPath(in: mounts))
+        XCTAssertEqual(home.localPath(in: mounts, share: share),
+                       "/Volumes/5 TB/Theory Print/Theory Printing & Graphics/Clients")
+
+        // A drive on another share lends nothing.
+        let other = Share(displayName: "X", location: "smb://halderman-imac.local/Other", awayHost: "x.ts.net")
+        XCTAssertEqual(home.share(using: [other])?.allHosts, ["halderman-imac.local"])
+    }
+
     func testLinkName() {
         XCTAssertEqual(LinkedFolder(name: "Clients").linkName, "Clients")
         XCTAssertEqual(LinkedFolder(name: "A/B:C").linkName, "A-B-C")
